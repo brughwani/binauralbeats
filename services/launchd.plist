@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.binaural.livestream</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/bhavesh/binauralbeats/venv/bin/python</string>
+        <string>/Users/bhavesh/binauralbeats/main.py</string>
+        <string>--mode</string>
+        <string>youtube</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/bhavesh/binauralbeats</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/bhavesh/binauralbeats/stream.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/bhavesh/binauralbeats/stream_err.log</string>
+</dict>
+</plist>

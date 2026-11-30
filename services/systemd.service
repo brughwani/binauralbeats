@@ -1,0 +1,15 @@
+[Unit]
+Description=24/7 Binaural Beats & Ambient Live Stream
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/binaural-beats-stream
+ExecStart=/opt/binaural-beats-stream/venv/bin/python main.py --mode youtube
+Restart=always
+RestartSec=10
+EnvironmentFile=/opt/binaural-beats-stream/.env
+
+[Install]
+WantedBy=multi-user.target

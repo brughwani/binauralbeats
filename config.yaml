@@ -1,0 +1,42 @@
+# ==============================================================================
+# 24/7 Binaural Beats & Ambient Generative Live Stream Configuration
+# ==============================================================================
+
+# YouTube Live Streaming Settings
+youtube:
+  stream_key: ""
+  rtmp_url: "rtmp://a.rtmp.youtube.com/live2"
+
+# Audio Synthesis Configuration
+audio:
+  sample_rate: 48000            # Standard studio quality (48kHz)
+  preset: "alpha"               # Brainwave band: delta, theta, alpha, beta, gamma
+  carrier_hz: 144.0             # Warm low-register carrier (144 Hz; ideal for calm listening)
+  beat_hz: 10.0                 # Target binaural difference (Hz)
+  auto_cycle_presets: false     # Smoothly cycles presets over time
+  cycle_interval_minutes: 60
+
+  # Volume balancing across procedural layers (0.0 to 1.0)
+  volumes:
+    binaural: 0.14              # Gentle low-register binaural entrainment hum
+    synth_pad: 0.55             # Lush, warm generative ambient pad chords
+    bells: 0.28                 # Soft blooming felt-chime swells with ambient echo
+    textures: 0.28              # Warm ocean surf & gentle rain atmosphere
+
+# Visual Generator Configuration (720p is optimal for 24/7 cloud CI/CD & low CPU)
+video:
+  width: 1280
+  height: 720
+  fps: 30
+  theme: "deep_cosmic"
+  show_spectrum: true
+  show_mandala: true
+  show_hud: true
+
+# Encoding & FFmpeg Optimization
+streaming:
+  video_bitrate: "2500k"        # 720p YouTube recommended bitrate
+  audio_bitrate: "192k"         # High fidelity stereo AAC
+  video_preset: "veryfast"
+  keyframe_interval: 60         # 2 seconds at 30fps
+  max_reconnect_attempts: 100

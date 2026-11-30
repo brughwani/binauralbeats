@@ -1,0 +1,63 @@
+name: 24/7 Binaural Beats YouTube Stream
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: 'Brainwave preset (delta, theta, alpha, beta, gamma)'
+        required: false
+        default: 'alpha'
+        type: choice
+        options:
+          - alpha
+          - theta
+          - delta
+          - beta
+          - gamma
+      carrier:
+        description: 'Carrier frequency in Hz (e.g. 136.1, 144, 174)'
+        required: false
+        default: '144'
+  schedule:
+    # Automatically start/refresh every 6 hours to maintain continuous streaming
+    - cron: '0 */6 * * *'
+
+jobs:
+  stream:
+    runs-on: ubuntu-latest
+    # GitHub Actions max job limit is 360 min; stop gracefully at 355 min to hand off
+    timeout-minutes: 355
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: |
+          pip install --no-cache-dir numpy Pillow PyYAML
+
+      - name: Start Live Stream to YouTube
+        env:
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+        run: |
+          PRESET="${{ github.event.inputs.preset || 'alpha' }}"
+          CARRIER="${{ github.event.inputs.carrier || '144' }}"
+          timeout 21000 python main.py --mode youtube --preset "$PRESET" --carrier "$CARRIER" || true
+
+      - name: Trigger next stream cycle
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run stream.yml --repo ${{ github.repository }} -f preset="${{ github.event.inputs.preset || 'alpha' }}" -f carrier="${{ github.event.inputs.carrier || '432' }}" || true

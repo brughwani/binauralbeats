@@ -4,7 +4,7 @@
 
 # YouTube Live Streaming Settings
 youtube:
-  stream_key: ""
+  stream_key: "{#YOUTUBE_STREAM_KEY}"
   rtmp_url: "rtmp://a.rtmp.youtube.com/live2"
 
 # Audio Synthesis Configuration

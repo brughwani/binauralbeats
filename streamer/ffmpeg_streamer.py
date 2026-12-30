@@ -27,8 +27,8 @@ def get_ffmpeg_executable() -> str:
 class FFmpegStreamer:
     """
     Subprocess manager for muxing raw RGB video and PCM audio into an RTMP stream or MP4 file.
-    Uses pipe:0 (stdin) for video frames and pipe:3 for audio PCM samples on a dedicated
-    writer thread to prevent OS pipe buffer deadlocks.
+    Uses dedicated background writer threads for both pipe:0 (video) and the audio pipe to
+    prevent OS pipe buffer deadlocks during startup probing and live streaming.
     """
 
     def __init__(self, config: dict, output_target: str, is_file: bool = False):
@@ -55,35 +55,43 @@ class FFmpegStreamer:
         self.audio_pipe_w: BinaryIO | None = None
         self.log_file = None
 
+        self._video_queue: queue.Queue[bytes | None] = queue.Queue(maxsize=30)
         self._audio_queue: queue.Queue[bytes | None] = queue.Queue(maxsize=60)
+        self._video_thread: threading.Thread | None = None
         self._audio_thread: threading.Thread | None = None
         self._pipe_error: Exception | None = None
 
         self._start_ffmpeg()
 
-    def _audio_writer_loop(self):
-        """Background thread draining audio chunks into the audio pipe."""
+    def _pipe_writer_loop(
+        self,
+        chunk_queue: queue.Queue[bytes | None],
+        pipe_stream: BinaryIO,
+        stream_name: str,
+    ):
+        """Background thread draining queued media chunks into an FFmpeg input pipe."""
         try:
             while True:
-                chunk = self._audio_queue.get()
+                chunk = chunk_queue.get()
                 if chunk is None:
                     break
-                if self.audio_pipe_w is not None:
-                    self.audio_pipe_w.write(chunk)
-                    self.audio_pipe_w.flush()
+                pipe_stream.write(chunk)
+                pipe_stream.flush()
         except Exception as e:
-            self._pipe_error = e
+            self._pipe_error = RuntimeError(f"{stream_name} pipe error: {e}")
 
     def _start_ffmpeg(self):
         audio_r, audio_w = os.pipe()
         self.audio_pipe_w = os.fdopen(audio_w, "wb")
         self._pipe_error = None
+        self._video_queue = queue.Queue(maxsize=30)
         self._audio_queue = queue.Queue(maxsize=60)
 
         cmd = [
             self.ffmpeg_bin,
             "-y",
             # Input 0: Raw video from stdin (pipe:0)
+            "-analyzeduration", "0",
             "-f", "rawvideo",
             "-vcodec", "rawvideo",
             "-pix_fmt", "rgb24",
@@ -91,6 +99,8 @@ class FFmpegStreamer:
             "-r", str(self.fps),
             "-i", "pipe:0",
             # Input 1: Raw PCM stereo audio from the actual audio_r FD
+            "-analyzeduration", "0",
+            "-probesize", "32",
             "-f", "s16le",
             "-ar", str(self.sample_rate),
             "-ac", "2",
@@ -139,23 +149,34 @@ class FFmpegStreamer:
 
         os.close(audio_r)
 
-        self._audio_thread = threading.Thread(target=self._audio_writer_loop, daemon=True)
+        self._video_thread = threading.Thread(
+            target=self._pipe_writer_loop,
+            args=(self._video_queue, self.process.stdin, "video"),
+            daemon=True,
+        )
+        self._audio_thread = threading.Thread(
+            target=self._pipe_writer_loop,
+            args=(self._audio_queue, self.audio_pipe_w, "audio"),
+            daemon=True,
+        )
+        self._video_thread.start()
         self._audio_thread.start()
 
     def write_chunk(self, video_bytes: bytes, audio_bytes: bytes):
-        """Pushes one frame of video and one frame's worth of audio without pipe deadlock."""
+        """Enqueues one frame of video and audio for concurrent non-deadlocking pipe writes."""
         if self._pipe_error:
-            raise BrokenPipeError(f"Audio pipe error: {self._pipe_error}")
+            raise BrokenPipeError(str(self._pipe_error))
         if not self.is_alive():
             raise BrokenPipeError("FFmpeg process is not running.")
 
-        # Enqueue audio first so FFmpeg always has matching audio ready while reading video
-        try:
-            self._audio_queue.put(audio_bytes, timeout=2)
-        except queue.Full as e:
-            raise BrokenPipeError("FFmpeg audio queue stalled.") from e
-        self.process.stdin.write(video_bytes)
-        self.process.stdin.flush()
+        for q, data, name in (
+            (self._audio_queue, audio_bytes, "audio"),
+            (self._video_queue, video_bytes, "video"),
+        ):
+            try:
+                q.put(data, timeout=5)
+            except queue.Full as e:
+                raise BrokenPipeError(f"FFmpeg {name} queue stalled.") from e
 
     def is_alive(self) -> bool:
         """Returns True while the FFmpeg subprocess is still running."""
@@ -165,14 +186,15 @@ class FFmpegStreamer:
 
     def close(self):
         """Cleanly terminates the streaming process, flushes buffers, and closes pipes."""
-        # Signal audio thread to drain and exit
-        try:
-            self._audio_queue.put(None, timeout=2)
-        except Exception:
-            pass
+        for q in (self._video_queue, self._audio_queue):
+            try:
+                q.put(None, timeout=2)
+            except Exception:
+                pass
 
-        if self._audio_thread and self._audio_thread.is_alive():
-            self._audio_thread.join(timeout=5)
+        for t in (self._video_thread, self._audio_thread):
+            if t and t.is_alive():
+                t.join(timeout=5)
 
         if self.process and self.process.stdin:
             try:

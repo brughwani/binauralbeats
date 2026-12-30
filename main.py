@@ -107,7 +107,12 @@ def run_stream(args):
         target_output = args.output or str(ROOT_DIR / "test_stream.mp4")
         logger.info(f"==> RUNNING IN TEST-FILE MODE: generating {args.duration}s to '{target_output}'")
     else:
-        stream_key = args.stream_key or config.get("youtube", {}).get("stream_key", "")
+        stream_key = (args.stream_key or config.get("youtube", {}).get("stream_key", "")).strip()
+        if stream_key.startswith("{#") and stream_key.endswith("}"):
+            stream_key = ""
+        if stream_key.startswith(("rtmp://", "rtmps://")):
+            logger.warning("YOUTUBE_STREAM_KEY includes an RTMP URL; extracting only the trailing stream key.")
+            stream_key = stream_key.rstrip("/").rsplit("/", 1)[-1]
         if not stream_key:
             logger.error(
                 "\n"
@@ -137,11 +142,14 @@ def run_stream(args):
 
     # Streamer handle
     streamer: FFmpegStreamer | None = None
+    frames_since_connect = 0
+    startup_failures = 0
 
     def init_streamer():
-        nonlocal streamer
+        nonlocal streamer, frames_since_connect
         if streamer:
             streamer.close()
+        frames_since_connect = 0
         streamer = FFmpegStreamer(config, target_output, is_file=is_file_mode)
 
     init_streamer()
@@ -190,6 +198,10 @@ def run_stream(args):
             try:
                 if streamer and streamer.is_alive():
                     streamer.write_chunk(rgb_bytes, pcm_bytes)
+                    frames_since_connect += 1
+                    if not is_file_mode and frames_since_connect == fps * 15:
+                        startup_failures = 0
+                        supervisor.reset()
                 else:
                     raise BrokenPipeError("FFmpeg process terminated unexpectedly.")
             except (BrokenPipeError, OSError) as e:
@@ -197,6 +209,15 @@ def run_stream(args):
                     logger.error(f"FFmpeg pipeline error during file write: {e}")
                     break
                 else:
+                    if frames_since_connect < fps * 5:
+                        startup_failures += 1
+                        if startup_failures >= 5:
+                            logger.error(
+                                "FFmpeg failed to establish a stream 5 times in a row. "
+                                "Verify your YOUTUBE_STREAM_KEY secret (key only, no whitespace or rtmp:// prefix) "
+                                "and confirm your stream is active/enabled in YouTube Studio -> Go Live."
+                            )
+                            sys.exit(1)
                     logger.warning(f"Pipe write failed ({e}). Triggering supervisor reconnect...")
                     supervisor.handle_disconnect(init_streamer)
 

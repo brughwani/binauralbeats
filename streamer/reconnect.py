@@ -32,8 +32,7 @@ class StreamSupervisor:
 
         try:
             on_reconnect_callback()
-            logger.info("Successfully reconnected live broadcast stream to YouTube!")
-            self.retry_count = 0  # Reset counter on success
+            logger.info("Re-launched FFmpeg stream process; waiting for stable broadcast...")
         except Exception as e:
             logger.error(f"Reconnect attempt {self.retry_count} failed: {e}")
 
